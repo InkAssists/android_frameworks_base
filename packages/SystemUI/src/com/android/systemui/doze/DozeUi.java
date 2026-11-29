@@ -24,6 +24,7 @@ import static com.android.systemui.doze.DozeMachine.State.FINISH;
 import android.app.AlarmManager;
 import android.content.Context;
 import android.os.Handler;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.text.format.Formatter;
 import android.util.Log;
@@ -31,6 +32,7 @@ import android.util.Log;
 import androidx.annotation.AnyThread;
 import androidx.annotation.VisibleForTesting;
 
+import com.android.systemui.res.R;
 import com.android.systemui.dagger.qualifiers.Background;
 import com.android.systemui.dagger.qualifiers.Main;
 import com.android.systemui.doze.dagger.DozeScope;
@@ -50,10 +52,12 @@ import javax.inject.Inject;
 @DozeScope
 public class DozeUi implements DozeMachine.Part {
     private static final long TIME_TICK_DEADLINE_MILLIS = 90 * 1000; // 1.5min
+    private static final long AOD_DRAW_WAKE_LOCK_MILLIS = 500;
     private final Context mContext;
     private final DozeHost mHost;
     private final Handler mHandler;
     private final WakeLock mWakeLock;
+    private final PowerManager.WakeLock mAodDrawWakeLock;
     private DozeMachine mMachine;
     private DozeMachine.State mState = null;
     private final AlarmTimeout mTimeTicker;
@@ -85,6 +89,14 @@ public class DozeUi implements DozeMachine.Part {
             DozeLog dozeLog) {
         mContext = context;
         mWakeLock = wakeLock;
+        mAodDrawWakeLock = context.getResources().getBoolean(
+                R.bool.config_aodClockTickRequiresDrawWakeLock)
+                ? context.getSystemService(PowerManager.class).newWakeLock(
+                        PowerManager.DRAW_WAKE_LOCK, "Doze:AodClockDraw")
+                : null;
+        if (mAodDrawWakeLock != null) {
+            mAodDrawWakeLock.setReferenceCounted(false);
+        }
         mHost = host;
         mHandler = handler;
         mBgExecutor = bgExecutor;
@@ -241,8 +253,14 @@ public class DozeUi implements DozeMachine.Part {
     private void onTimeTick() {
         verifyLastTimeTick();
 
-        // Keep wakelock until a frame has been pushed.
-        mHandler.post(mWakeLock.wrap(mHost::dozeTimeTick));
+        mHandler.post(mWakeLock.wrap(() -> {
+            // A partial wake lock wakes the CPU, not a suspended display pipeline.
+            // Keep the display in DOZE briefly while the new clock frame is drawn.
+            if (mAodDrawWakeLock != null && mState == DozeMachine.State.DOZE_AOD) {
+                mAodDrawWakeLock.acquire(AOD_DRAW_WAKE_LOCK_MILLIS);
+            }
+            mHost.dozeTimeTick();
+        }));
 
         mTimeTickScheduled = false;
         scheduleTimeTick();
