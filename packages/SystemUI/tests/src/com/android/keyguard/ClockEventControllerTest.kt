@@ -208,6 +208,18 @@ class ClockEventControllerTest : SysuiTestCase() {
     }
 
     @Test
+    fun clockSet_initializesTimeFormatBeforeEitherViewAttaches() {
+        underTest.clock = null
+        clearInvocations(clock, events)
+
+        underTest.clock = clock
+
+        val inOrder = org.mockito.Mockito.inOrder(clock, events)
+        inOrder.verify(clock).initialize(any(), any(), any())
+        inOrder.verify(events).onTimeFormatChanged(TimeFormatKind.getFromContext(context, 1))
+    }
+
+    @Test
     fun clockUnset_validateState() {
         underTest.clock = null
 
@@ -308,6 +320,7 @@ class ClockEventControllerTest : SysuiTestCase() {
         runBlocking(IMMEDIATE) {
             val captor = argumentCaptor<KeyguardUpdateMonitorCallback>()
             verify(keyguardUpdateMonitor).registerCallback(captor.capture())
+            clearInvocations(events)
             captor.firstValue.onTimeFormatChanged("12h")
 
             verify(events).onTimeFormatChanged(TimeFormatKind.HALF_DAY)
@@ -328,6 +341,7 @@ class ClockEventControllerTest : SysuiTestCase() {
         runBlocking(IMMEDIATE) {
             val captor = argumentCaptor<KeyguardUpdateMonitorCallback>()
             verify(keyguardUpdateMonitor).registerCallback(captor.capture())
+            clearInvocations(events)
             captor.firstValue.onUserSwitchComplete(10)
 
             verify(events).onTimeFormatChanged(TimeFormatKind.HALF_DAY)

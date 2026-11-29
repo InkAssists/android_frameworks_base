@@ -154,6 +154,7 @@ constructor(
 
         clock.eventListeners.attach(clockListener)
         clock.initialize(isDarkTheme(), dozeAmount.value, 0f)
+        clock.events.onTimeFormatChanged(getTimeFormatKind())
 
         if (!regionSamplingEnabled) {
             updateColors()
